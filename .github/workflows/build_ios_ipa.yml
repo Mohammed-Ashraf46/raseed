@@ -1,0 +1,64 @@
+name: Build Compressed iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional version name (e.g. 1.0.1)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios-ipa:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build minimal release iOS app (no codesign)
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            flutter build ios --release --no-codesign --tree-shake-icons --split-debug-info=build/ios/symbols --build-name="${{ inputs.version }}"
+          else
+            flutter build ios --release --no-codesign --tree-shake-icons --split-debug-info=build/ios/symbols
+          fi
+
+      - name: Strip metadata and package compressed IPA
+        run: |
+          rm -rf Payload raseed-test.ipa
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+          find Payload -name ".DS_Store" -delete
+          find Payload -name "*.dSYM" -exec rm -rf {} +
+          zip -9 -r -y raseed-test.ipa Payload
+          ls -lh raseed-test.ipa
+
+      - name: Publish to Public GitHub Release (latest-test)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest-test >/dev/null 2>&1; then
+            gh release upload latest-test raseed-test.ipa --clobber
+          else
+            gh release create latest-test raseed-test.ipa --title "Raseed iOS Test IPA" --notes "Compressed unsigned release IPA for testing"
+          fi
+
+      - name: Upload raseed-test.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: raseed-ipa
+          path: raseed-test.ipa
+          retention-days: 14

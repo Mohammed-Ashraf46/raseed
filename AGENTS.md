@@ -1,0 +1,1 @@
+Execute strictly per phase. No verbose explanations. Report only files changed, commands run, and errors.
